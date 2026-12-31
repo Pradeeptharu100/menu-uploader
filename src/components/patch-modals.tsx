@@ -41,7 +41,7 @@ function BoolSwitchRow({ label, value, onChange }: BoolSwitchRowProps) {
 }
 
 interface ExistingEditModalProps {
-  resource: "items" | "categories" | "addons";
+  resource: "items" | "categories" | "addons" | "addon-categories";
   record: Record<string, unknown>;
   categories: Record<string, unknown>[];
   saving: boolean;
@@ -77,6 +77,13 @@ export function ExistingEditModal({
             ? Number(initialItemCategoryId)
             : "",
         }
+      : resource === "addon-categories"
+        ? {
+            title: typeof record.title === "string" ? record.title : "",
+            maximum_order: Number(record.maximum_order ?? 0),
+            minimum_requirements: Number(record.minimum_requirements ?? 0),
+            select_type: String(record.select_type ?? "SINGLE"),
+          }
       : resource === "addons"
         ? {
             title: typeof record.title === "string" ? record.title : "",
@@ -275,6 +282,40 @@ export function ExistingEditModal({
                       onChange={(e) => setImageFile(e.target.files?.[0] || null)}
                     />
                   </label>
+                </div>
+              </>
+            ) : resource === "addon-categories" ? (
+              <>
+                <div>
+                  <label className="mb-1 block font-mono text-[12px] text-[#525252]">title</label>
+                  <input
+                    value={String(formObj.title ?? "")}
+                    onChange={(e) => updateField("title", e.target.value)}
+                    className="h-9 w-full rounded-lg border border-black/[0.12] px-3 text-[13px]"
+                  />
+                </div>
+                {(["maximum_order", "minimum_requirements"] as const).map((key) => (
+                  <div key={key}>
+                    <label className="mb-1 block font-mono text-[12px] text-[#525252]">{key}</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={String(formObj[key] ?? "")}
+                      onChange={(e) => updateField(key, e.target.value === "" ? "" : Number(e.target.value))}
+                      className="h-9 w-full rounded-lg border border-black/[0.12] px-3 text-[13px]"
+                    />
+                  </div>
+                ))}
+                <div>
+                  <label className="mb-1 block font-mono text-[12px] text-[#525252]">select_type</label>
+                  <select
+                    value={String(formObj.select_type ?? "SINGLE")}
+                    onChange={(e) => updateField("select_type", e.target.value)}
+                    className="h-9 w-full rounded-lg border border-black/[0.12] px-3 text-[13px]"
+                  >
+                    <option value="SINGLE">SINGLE</option>
+                    <option value="MULTIPLE">MULTIPLE</option>
+                  </select>
                 </div>
               </>
             ) : resource === "addons" ? (

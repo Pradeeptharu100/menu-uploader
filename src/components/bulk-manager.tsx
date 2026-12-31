@@ -23,6 +23,7 @@ import { PageHeader } from "@/components/page-header";
 import { JsonViewer, StatusBadge } from "@/components/json-viewer";
 import { ResponseDrawer } from "@/components/response-drawer";
 import { BulkPatchModal, ExistingEditModal } from "@/components/patch-modals";
+import { useConfirmDialog } from "@/components/confirm-dialog";
 import { AddonsGroupedView } from "@/components/addons-grouped-view";
 import {
   RESOURCE_CONFIGS,
@@ -119,6 +120,7 @@ interface ParsedRow {
 
 export function BulkManager({ resource }: { resource: ResourceKey }) {
   const config = RESOURCE_CONFIGS[resource];
+  const { confirm, dialog } = useConfirmDialog();
   const [tab, setTab] = useState<"existing" | "bulk">("existing");
 
   // Existing Records state
@@ -372,9 +374,10 @@ export function BulkManager({ resource }: { resource: ResourceKey }) {
 
   const handleBulkDeleteItems = async () => {
     if (selectedIds.length === 0 || deleting) return;
-    const confirmed = window.confirm(
-      `Delete ${selectedIds.length} selected food item${selectedIds.length === 1 ? "" : "s"}? This sends one DELETE request per item and cannot be undone.`
-    );
+    const confirmed = await confirm({
+      title: "Delete selected food items?",
+      description: `Delete ${selectedIds.length} selected food item${selectedIds.length === 1 ? "" : "s"}? This cannot be undone.`,
+    });
     if (!confirmed) return;
 
     const idToTitle = new Map<string, string>();
@@ -442,14 +445,23 @@ export function BulkManager({ resource }: { resource: ResourceKey }) {
     payload: Record<string, unknown>,
     imageFile: File | null
   ) => {
-    if (!editingExisting || !supportsBulkSelect) return;
+    if (!editingExisting || (!supportsBulkSelect && resource !== "addon-categories")) return;
     const id = getRecordId(editingExisting);
     if (id == null) return;
     setPatchingSingle(true);
     setPatchSingleError(null);
     try {
       let res: Response;
-      if ((resource === "items" || resource === "addons") && imageFile) {
+      if (resource === "addon-categories") {
+        const fd = new FormData();
+        for (const key of ["title", "maximum_order", "minimum_requirements", "select_type"]) {
+          if (payload[key] != null) fd.append(key, String(payload[key]));
+        }
+        res = await fetch(`/api/menu/${resource}/${encodeURIComponent(String(id))}`, {
+          method: "PATCH",
+          body: fd,
+        });
+      } else if ((resource === "items" || resource === "addons") && imageFile) {
         const fd = new FormData();
         fd.append("record", JSON.stringify(payload));
         fd.append("image", imageFile, imageFile.name);
@@ -475,6 +487,36 @@ export function BulkManager({ resource }: { resource: ResourceKey }) {
       setPatchSingleError("Network error while sending PATCH request.");
     } finally {
       setPatchingSingle(false);
+    }
+  };
+
+  const handleDeleteAddonCategory = async (row: Record<string, unknown>) => {
+    const id = getRecordId(row);
+    if (id == null || deleting) return;
+    const title = getRecordTitle(resource, row);
+    if (!(await confirm({
+      title: "Delete addon category?",
+      description: `Delete addon category "${title}"? This cannot be undone.`,
+    }))) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(
+        `/api/menu/addon-categories/${encodeURIComponent(String(id))}?title=${encodeURIComponent(title)}`,
+        { method: "DELETE" }
+      );
+      const json = (await res.json()) as ProxyApiResponse;
+      if (json.ok) {
+        fetchExisting();
+      } else {
+        setDrawer({ open: true, title: `Delete ${title}`, status: "failed",
+          httpStatus: json.httpStatus, message: json.message, error: json.error,
+          data: json.data, isPublishedDetail: false });
+      }
+    } catch {
+      setDrawer({ open: true, title: `Delete ${title}`, status: "failed",
+        error: "Network error while deleting addon category.", data: null, isPublishedDetail: false });
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -925,6 +967,7 @@ export function BulkManager({ resource }: { resource: ResourceKey }) {
 
   return (
     <div className="animate-panel space-y-5">
+      {dialog}
       <PageHeader
         title={config.label}
         description={config.description}
@@ -987,7 +1030,7 @@ export function BulkManager({ resource }: { resource: ResourceKey }) {
 
       {/* TAB 1: EXISTING RECORDS */}
       {tab === "existing" && resource === "addons" && (
-        <AddonsGroupedView onCountChange={(n) => setTotal(n)} />
+        <AddonsGroupedView onCountChange={setTotal} />
       )}
 
       {tab === "existing" && resource !== "addons" && (
@@ -1431,7 +1474,7 @@ export function BulkManager({ resource }: { resource: ResourceKey }) {
                           </td>
                           <td className="px-4 py-2.5 text-right">
                             <div className="inline-flex items-center gap-1.5">
-                              {supportsBulkSelect && id != null && (
+                              {(supportsBulkSelect || resource === "addon-categories") && id != null && (
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1442,6 +1485,17 @@ export function BulkManager({ resource }: { resource: ResourceKey }) {
                                 >
                                   <Pencil className="h-3 w-3" strokeWidth={1.5} />
                                   Edit
+                                </button>
+                              )}
+                              {resource === "addon-categories" && id != null && (
+                                <button
+                                  type="button"
+                                  disabled={deleting}
+                                  onClick={() => handleDeleteAddonCategory(row)}
+                                  className="inline-flex h-7 items-center gap-1 rounded-md border border-red-200 bg-white px-2.5 text-[12px] text-red-700 hover:bg-red-50 disabled:opacity-50"
+                                >
+                                  <Trash2 className="h-3 w-3" strokeWidth={1.5} />
+                                  Delete
                                 </button>
                               )}
                               <button
@@ -2160,7 +2214,7 @@ export function BulkManager({ resource }: { resource: ResourceKey }) {
           document.body
         )}
 
-      {editingExisting && supportsBulkSelect && (
+      {editingExisting && (supportsBulkSelect || resource === "addon-categories") && (
         <ExistingEditModal
           resource={resource}
           record={editingExisting}

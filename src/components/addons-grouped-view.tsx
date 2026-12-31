@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   Plus,
@@ -15,6 +15,7 @@ import {
 import { JsonViewer } from "@/components/json-viewer";
 import { ResponseDrawer } from "@/components/response-drawer";
 import { ExistingEditModal } from "@/components/patch-modals";
+import { useConfirmDialog } from "@/components/confirm-dialog";
 import type { ProxyApiResponse } from "@/lib/types";
 
 interface AddonOption {
@@ -271,6 +272,7 @@ export function AddonsGroupedView({
   const [rawResponse, setRawResponse] = useState<ProxyApiResponse | null>(null);
   const [showRaw, setShowRaw] = useState(false);
   const [loading, setLoading] = useState(false);
+  const requestVersion = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState("asc");
@@ -286,6 +288,8 @@ export function AddonsGroupedView({
   const [patchError, setPatchError] = useState<string | null>(null);
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deletingCategoryId, setDeletingCategoryId] = useState<string | null>(null);
+  const { confirm, dialog } = useConfirmDialog();
   const [drawerData, setDrawerData] = useState<{
     open: boolean;
     title: string;
@@ -295,8 +299,9 @@ export function AddonsGroupedView({
     data: unknown;
   }>({ open: false, title: "", data: null });
 
-  const loadCategories = useCallback(async () => {
-    setLoading(true);
+  const loadCategories = useCallback(async (silent = false) => {
+    const version = ++requestVersion.current;
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const qs = new URLSearchParams({
@@ -308,10 +313,11 @@ export function AddonsGroupedView({
         cache: "no-store",
       });
       const json = (await res.json()) as ProxyApiResponse;
+      if (version !== requestVersion.current) return;
       setRawResponse(json);
       if (!json.ok) {
         setError(json.error || json.message);
-        setCategories([]);
+        if (!silent) setCategories([]);
       } else {
         const body = json.data as { results?: AddonCategory[] } | AddonCategory[];
         const list = Array.isArray(body)
@@ -320,18 +326,17 @@ export function AddonsGroupedView({
             ? body.results
             : [];
         setCategories(list);
-        const totalOpts = list.reduce(
-          (sum, cat) => sum + (Array.isArray(cat.addons) ? cat.addons.length : 0),
-          0
-        );
-        onCountChange?.(totalOpts);
       }
     } catch {
-      setError("Network error while fetching addon categories.");
+      if (version === requestVersion.current) setError("Network error while fetching addon categories.");
     } finally {
-      setLoading(false);
+      if (version === requestVersion.current) setLoading(false);
     }
-  }, [sort, onCountChange]);
+  }, [sort]);
+
+  useEffect(() => {
+    onCountChange?.(categories.reduce((sum, cat) => sum + (cat.addons?.length ?? 0), 0));
+  }, [categories, onCountChange]);
 
   useEffect(() => {
     const id = setTimeout(() => {
@@ -386,7 +391,17 @@ export function AddonsGroupedView({
         setCreateError(json.error || json.message || "Failed to create addon.");
       } else {
         setAddTarget(null);
-        await loadCategories();
+        const data = json.data && typeof json.data === "object"
+          ? json.data as Record<string, unknown> : {};
+        const id = data.id ?? json.returnedId;
+        if (id != null && (typeof id === "string" || typeof id === "number")) {
+          const categoryId = String(payload.addon_category);
+          setCategories((prev) => prev.map((cat) => String(cat.id) === categoryId
+            ? { ...cat, addons: [...(cat.addons ?? []), { ...payload, ...data, id } as AddonOption] }
+            : cat));
+        } else {
+          void loadCategories(true);
+        }
       }
     } catch {
       setCreateError("Network error creating addon.");
@@ -427,7 +442,12 @@ export function AddonsGroupedView({
         setPatchError(json.error || json.message || "Failed to update addon.");
       } else {
         setEditTarget(null);
-        await loadCategories();
+        setCategories((prev) => prev.map((cat) => ({
+          ...cat,
+          addons: cat.addons?.map((opt) => String(opt.id) === String(editTarget.id)
+            ? { ...opt, ...payload } as AddonOption : opt),
+        })));
+        void loadCategories(true);
       }
     } catch {
       setPatchError("Network error updating addon.");
@@ -436,13 +456,37 @@ export function AddonsGroupedView({
     }
   };
 
+  const handleDeleteCategory = async (cat: AddonCategory) => {
+    const title = cat.title || `Category #${cat.id}`;
+    if (!(await confirm({
+      title: "Delete addon category?",
+      description: `Delete "${title}"? This cannot be undone.`,
+    }))) return;
+    setDeletingCategoryId(String(cat.id));
+    try {
+      const res = await fetch(
+        `/api/menu/addon-categories/${encodeURIComponent(String(cat.id))}?title=${encodeURIComponent(title)}`,
+        { method: "DELETE" }
+      );
+      const json = (await res.json()) as ProxyApiResponse;
+      if (!json.ok) setError(json.error || json.message || "Failed to delete addon category.");
+      else {
+        setCategories((prev) => prev.filter((item) => String(item.id) !== String(cat.id)));
+        void loadCategories(true);
+      }
+    } catch {
+      setError("Network error deleting addon category.");
+    } finally {
+      setDeletingCategoryId(null);
+    }
+  };
+
   const handleDeleteAddon = async (opt: AddonOption, catTitle: string) => {
     const title = opt.title || `Addon #${opt.id}`;
-    if (
-      !window.confirm(
-        `Delete addon option "${title}" (#${opt.id}) from "${catTitle}"?`
-      )
-    ) {
+    if (!(await confirm({
+      title: "Delete addon option?",
+      description: `Delete addon option "${title}" (#${opt.id}) from "${catTitle}"?`,
+    }))) {
       return;
     }
     setDeletingId(String(opt.id));
@@ -455,7 +499,11 @@ export function AddonsGroupedView({
       if (!json.ok) {
         setError(json.error || json.message || "Failed to delete addon.");
       } else {
-        await loadCategories();
+        setCategories((prev) => prev.map((cat) => ({
+          ...cat,
+          addons: cat.addons?.filter((item) => String(item.id) !== String(opt.id)),
+        })));
+        void loadCategories(true);
       }
     } catch {
       setError("Network error deleting addon.");
@@ -466,6 +514,7 @@ export function AddonsGroupedView({
 
   return (
     <div className="space-y-4">
+      {dialog}
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-2.5">
         <div className="relative flex-1 min-w-[200px] max-w-xs">
@@ -515,7 +564,7 @@ export function AddonsGroupedView({
           </button>
           <button
             type="button"
-            onClick={loadCategories}
+            onClick={() => void loadCategories()}
             disabled={loading}
             className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-black/[0.08] bg-white px-3 text-[13px] font-medium text-[#171717] hover:bg-[#f4f4f5] disabled:opacity-60"
           >
@@ -553,46 +602,57 @@ export function AddonsGroupedView({
           No addon categories match your filter.
         </div>
       ) : (
-        <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
+        <div className="columns-1 gap-4 md:columns-2 xl:columns-3">
           {filteredCategories.map((cat) => {
             const addons = Array.isArray(cat.addons) ? cat.addons : [];
             return (
               <div
                 key={String(cat.id)}
-                className="flex flex-col overflow-hidden rounded-xl border border-black/[0.08] bg-white"
+                className="mb-4 inline-block w-full break-inside-avoid overflow-hidden rounded-xl border border-stone-200 bg-white align-top"
               >
-                {/* Clean quiet header */}
-                <div className="flex items-start justify-between gap-2.5 border-b border-black/[0.08] bg-[#fafafa] px-3.5 py-2.5">
+                <div className="flex items-start justify-between gap-2.5 border-b border-black bg-black px-3.5 py-2.5">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono text-[11px] text-[#737373]">
+                      <span className="font-mono text-[11px] text-white/85">
                         #{String(cat.id)}
                       </span>
-                      <h3 className="truncate text-[13px] font-medium text-[#171717]">
+                      <h3 className="truncate text-[13px] font-semibold text-white">
                         {cat.title || "Untitled"}
                       </h3>
-                      <span className="rounded bg-[#f4f4f5] px-1.5 py-0.5 font-mono text-[10px] text-[#525252] tabular-nums">
+                      <span className="rounded bg-white/20 px-1.5 py-0.5 font-mono text-[10px] text-white tabular-nums">
                         {addons.length}
                       </span>
                     </div>
-                    <p className="mt-0.5 font-mono text-[11px] text-[#737373]">
+                    <p className="mt-0.5 font-mono text-[11px] text-white/90">
                       Min {String(cat.minimum_requirements ?? 0)} · Max{" "}
                       {String(cat.maximum_order ?? 0)} ·{" "}
                       {String(cat.select_type ?? "—")}
                     </p>
                   </div>
 
+                  <div className="flex shrink-0 items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
                       setCreateError(null);
                       setAddTarget(cat);
                     }}
-                    className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-black/[0.12] bg-white px-2 text-[11px] font-medium text-[#171717] transition-colors hover:bg-[#f4f4f5]"
+                    className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-white px-2 text-[11px] font-medium text-red-800 transition-colors hover:bg-red-50"
                   >
                     <Plus className="h-3 w-3" strokeWidth={1.5} />
                     Add
                   </button>
+                  <button
+                    type="button"
+                    disabled={deletingCategoryId === String(cat.id)}
+                    onClick={() => handleDeleteCategory(cat)}
+                    className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-white/50 bg-white text-red-700 hover:bg-red-50 hover:text-red-800 disabled:opacity-50"
+                    title="Delete category"
+                    aria-label={`Delete category ${cat.title || cat.id}`}
+                  >
+                    <Trash2 className="h-3 w-3" strokeWidth={1.5} />
+                  </button>
+                  </div>
                 </div>
 
                 {/* Nested addon options */}
@@ -601,13 +661,13 @@ export function AddonsGroupedView({
                     No addon options yet.
                   </div>
                 ) : (
-                  <div className="max-h-[300px] divide-y divide-black/[0.05] overflow-y-auto">
+                  <div className="divide-y divide-stone-100">
                     {addons.map((opt) => {
                       const isDel = deletingId === String(opt.id);
                       return (
                         <div
                           key={String(opt.id)}
-                          className="flex items-center justify-between gap-2 px-3.5 py-2 hover:bg-[#fafafa]"
+                          className="flex items-center justify-between gap-2 px-3.5 py-2 hover:bg-stone-50"
                         >
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
@@ -618,7 +678,7 @@ export function AddonsGroupedView({
                                 #{String(opt.id)}
                               </span>
                             </div>
-                            <div className="flex items-center gap-2 font-mono text-[11px] text-[#525252] tabular-nums">
+                            <div className="flex items-center gap-2 font-mono text-[11px] text-stone-600 tabular-nums">
                               <span>
                                 {opt.price != null ? `$${String(opt.price)}` : "—"}
                               </span>
@@ -637,7 +697,7 @@ export function AddonsGroupedView({
                                 setPatchError(null);
                                 setEditTarget(opt);
                               }}
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-black/[0.08] bg-white text-[#525252] hover:bg-[#f4f4f5] hover:text-[#171717]"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-stone-200 bg-white text-stone-600 hover:bg-stone-100"
                               title="Edit"
                               aria-label="Edit addon"
                             >
@@ -652,7 +712,7 @@ export function AddonsGroupedView({
                                   cat.title || `Category #${cat.id}`
                                 )
                               }
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#dc2626]/20 bg-white text-[#dc2626] hover:bg-[#dc2626]/5 disabled:opacity-50"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-stone-200 bg-white text-red-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:opacity-50"
                               title="Delete"
                               aria-label="Delete addon"
                             >
@@ -670,7 +730,7 @@ export function AddonsGroupedView({
                                   data: opt,
                                 })
                               }
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-black/[0.08] bg-white text-[#525252] hover:bg-[#f4f4f5] hover:text-[#171717]"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-stone-200 bg-white text-stone-500 hover:bg-stone-100"
                               title="View JSON"
                               aria-label="View JSON"
                             >
