@@ -23,6 +23,7 @@ import { PageHeader } from "@/components/page-header";
 import { JsonViewer, StatusBadge } from "@/components/json-viewer";
 import { ResponseDrawer } from "@/components/response-drawer";
 import { BulkPatchModal, ExistingEditModal } from "@/components/patch-modals";
+import { AddonsGroupedView } from "@/components/addons-grouped-view";
 import {
   RESOURCE_CONFIGS,
   formatShortDate,
@@ -165,7 +166,6 @@ export function BulkManager({ resource }: { resource: ResourceKey }) {
     errors: { id: string; title: string; error: string }[];
   } | null>(null);
 
-  const [addonCategoryFilter, setAddonCategoryFilter] = useState("");
   const supportsBulkSelect =
     resource === "items" || resource === "categories" || resource === "addons";
 
@@ -334,23 +334,15 @@ export function BulkManager({ resource }: { resource: ResourceKey }) {
   }, [records, resource]);
 
   const displayedRecords = useMemo(() => {
-    let base = records;
-    if (resource === "addons" && addonCategoryFilter) {
-      base = base.filter(
-        (row) =>
-          String(row._addon_category_id ?? row.addon_category ?? "") ===
-          addonCategoryFilter
-      );
-    }
-    if (!supportsBulkSelect || !query.trim()) return base;
+    if (!supportsBulkSelect || !query.trim()) return records;
     const needle = query.trim().toLowerCase();
-    return base.filter((row, idx) => {
+    return records.filter((row, idx) => {
       const title = getRecordTitle(resource, row, idx).toLowerCase();
       if (matchMode === "starts") return title.startsWith(needle);
       if (matchMode === "ends") return title.endsWith(needle);
       return title.includes(needle);
     });
-  }, [records, resource, supportsBulkSelect, query, matchMode, addonCategoryFilter]);
+  }, [records, resource, supportsBulkSelect, query, matchMode]);
 
   const selectableIds = useMemo(() => {
     if (!supportsBulkSelect) return [];
@@ -994,7 +986,11 @@ export function BulkManager({ resource }: { resource: ResourceKey }) {
       </div>
 
       {/* TAB 1: EXISTING RECORDS */}
-      {tab === "existing" && (
+      {tab === "existing" && resource === "addons" && (
+        <AddonsGroupedView onCountChange={(n) => setTotal(n)} />
+      )}
+
+      {tab === "existing" && resource !== "addons" && (
         <div className="space-y-4">
           {/* Filters */}
           <div className="flex flex-wrap items-center gap-2.5">
@@ -1044,7 +1040,7 @@ export function BulkManager({ resource }: { resource: ResourceKey }) {
               </select>
             )}
 
-            {(resource === "item-location" || resource === "addons") && (
+            {resource === "item-location" && (
               <input
                 type="text"
                 value={locationIdFilter}
@@ -1080,22 +1076,6 @@ export function BulkManager({ resource }: { resource: ResourceKey }) {
                   <option value="-created_at">Order: newest</option>
                 </select>
               </>
-            )}
-
-            {resource === "addons" && (
-              <select
-                value={addonCategoryFilter}
-                onChange={(e) => setAddonCategoryFilter(e.target.value)}
-                className="h-9 max-w-[260px] rounded-lg border border-black/[0.08] bg-white px-3 text-[13px] text-[#171717] outline-none"
-              >
-                <option value="">All addon categories ({refAddonCats.length})</option>
-                {refAddonCats.map((ac, idx) => (
-                  <option key={String(ac.id ?? idx)} value={String(ac.id ?? "")}>
-                    #{String(ac.id ?? "?")} — {String(ac.title ?? "Untitled")} (
-                    {Array.isArray(ac.addons) ? ac.addons.length : 0})
-                  </option>
-                ))}
-              </select>
             )}
 
             <div className="ml-auto flex items-center gap-2">
@@ -1148,7 +1128,7 @@ export function BulkManager({ resource }: { resource: ResourceKey }) {
                     ? `Updating ${patchProgress.done}/${patchProgress.total}...`
                     : `Bulk edit (${selectedIds.length})`}
                 </button>
-                {(resource === "items" || resource === "addons") && (
+                {resource === "items" && (
                   <button
                     type="button"
                     onClick={handleBulkDeleteItems}
@@ -1250,11 +1230,9 @@ export function BulkManager({ resource }: { resource: ResourceKey }) {
               </div>
             ) : displayedRecords.length === 0 ? (
               <div className="px-4 py-12 text-center text-[13px] text-[#737373]">
-                {resource === "addons"
-                  ? "No nested addon options found in the fetched item-location list. Enter a specific Item-location ID above to inspect its full detail response."
-                  : resource === "items" && query.trim()
-                    ? `No food items match "${query.trim()}" on this page. Try changing page size or match filter.`
-                    : "No records returned."}
+                {resource === "items" && query.trim()
+                  ? `No food items match "${query.trim()}" on this page. Try changing page size or match filter.`
+                  : "No records returned."}
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -1291,12 +1269,6 @@ export function BulkManager({ resource }: { resource: ResourceKey }) {
                         <>
                           <th className="px-4 py-2.5 font-normal">Type</th>
                           <th className="px-4 py-2.5 font-normal">Min / Max</th>
-                        </>
-                      )}
-                      {resource === "addons" && (
-                        <>
-                          <th className="px-4 py-2.5 font-normal">Price</th>
-                          <th className="px-4 py-2.5 font-normal">Addon category</th>
                         </>
                       )}
                       {resource === "item-location" && (
@@ -1422,21 +1394,6 @@ export function BulkManager({ resource }: { resource: ResourceKey }) {
                               </td>
                             </>
                           )}
-                          {resource === "addons" && (
-                            <>
-                              <td className="px-4 py-2.5 font-mono text-[12px] text-[#171717] tabular-nums">
-                                {row.price != null ? `$${String(row.price)}` : "—"}
-                              </td>
-                              <td className="px-4 py-2.5 text-[12px] text-[#525252]">
-                                {String(row._addon_category_title ?? row.addon_category ?? "—")}{" "}
-                                {row._addon_category_id != null && (
-                                  <span className="font-mono text-[#737373]">
-                                    (#{String(row._addon_category_id)})
-                                  </span>
-                                )}
-                              </td>
-                            </>
-                          )}
                           {resource === "item-location" && (
                             <>
                               <td className="px-4 py-2.5 font-mono text-[12px] text-[#525252] tabular-nums">
@@ -1521,8 +1478,7 @@ export function BulkManager({ resource }: { resource: ResourceKey }) {
             )}
 
             {/* Pagination footer */}
-            {resource !== "addons" && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] bg-[#fafafa] px-4 py-2.5 text-[12px] text-[#525252]">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] bg-[#fafafa] px-4 py-2.5 text-[12px] text-[#525252]">
                 <div className="flex items-center gap-2 font-mono tabular-nums">
                   <span>
                     Showing {records.length === 0 ? 0 : offset + 1}–
@@ -1566,7 +1522,6 @@ export function BulkManager({ resource }: { resource: ResourceKey }) {
                   </button>
                 </div>
               </div>
-            )}
           </div>
         </div>
       )}
