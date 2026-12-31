@@ -1,36 +1,41 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Everest Maya Menu Manager
 
-## Getting Started
+A single Next.js (App Router, TypeScript, Tailwind CSS) bulk API management tool for managing restaurant menu categories, food items, addon categories, addon options, and published menu items through an existing REST API.
 
-First, run the development server:
+All external API calls are proxied through server-side Next.js Route Handlers under `src/app/api/`. Your JWT Bearer token is never exposed to browser JavaScript, `localStorage`, `sessionStorage`, or history logs.
+
+## Running locally
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open `http://localhost:3000`, go to **API Settings**, and configure:
+- **API Base URL** (default: `https://api-test.everestmaya.com`)
+- **Environment name** (e.g. `Staging`)
+- **JWT Token** (stored server-side in `.data/config.json` with mode `0600`, gitignored)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Alternatively, provide environment variables instead of saving a token to disk:
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+```bash
+MENU_API_BASE_URL=https://api-test.everestmaya.com
+MENU_API_ENV=Staging
+MENU_API_TOKEN=your_jwt_token_here
+```
 
-## Learn More
+## Implemented endpoints
 
-To learn more about Next.js, take a look at the following resources:
+| Section | GET | POST | Content-Type |
+| --- | --- | --- | --- |
+| Menu Categories | `/menu/categories/?query=&sort=asc&offset=0&limit=50` | `/menu/categories/` | `application/json` |
+| Food Items | `/menu/items/?offset=0&limit=20` | `/menu/items/` | `multipart/form-data` |
+| Addon Categories | `/menu/addon-categories/?sort=asc&offset=0&limit=20` | `/menu/addon-categories/` | `application/json` |
+| Addon Options | Nested options from `/menu/item-location/` (no standalone GET invented) | `/menu/addons/` | `multipart/form-data` |
+| Publish Menu Items | `/menu/item-location/?query=&ordering=title&location_id=1&limit=500&offset=0&category_id=` | `/menu/item-location/` | `multipart/form-data` |
+| Published Item Detail | `/menu/item-location/{id}/` | — | — |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## Notes on unverified schemas
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- **Addon Options (`POST /menu/addons/`)**: Exact required request fields and a standalone `GET /menu/addons/` endpoint were not supplied in the specification. Confirm the live API response using the built-in response viewer.
+- **Publish Menu Items (`POST /menu/item-location/`)**: Use the `addon_categories_id encoding` selector on the Bulk Create tab (`repeated`, `json`, or `brackets`) to verify which multipart encoding your API expects.

@@ -130,19 +130,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         >
           <span
             className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${
-              settings?.hasToken ? "bg-[#16a34a]" : "bg-[#b45309]"
+              !settings?.hasToken
+                ? "bg-[#b45309]"
+                : settings.tokenIsExpired
+                  ? "bg-[#dc2626]"
+                  : settings.tokenDaysRemaining != null &&
+                      settings.tokenDaysRemaining <= 7
+                    ? "bg-[#b45309]"
+                    : "bg-[#16a34a]"
             }`}
           />
           <div className="min-w-0 flex-1">
             <div className="truncate text-[13px] font-medium text-[#171717]">
-              {settings?.hasToken
-                ? `${settings.environment} configured`
-                : "Token not set"}
+              {!settings?.hasToken
+                ? "Token not set"
+                : settings.tokenIsExpired
+                  ? "Token expired"
+                  : `${settings.environment} configured`}
             </div>
             <div className="truncate font-mono text-[11px] text-[#737373]">
-              {settings?.baseUrl
-                ? settings.baseUrl.replace(/^https?:\/\//, "")
-                : "api-test.everestmaya.com"}
+              {settings?.hasToken && settings.tokenDaysRemaining != null
+                ? settings.tokenIsExpired
+                  ? `Expired ${new Date(settings.tokenExpiresAt!).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
+                  : `${settings.tokenDaysRemaining}d left · exp ${new Date(settings.tokenExpiresAt!).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`
+                : settings?.baseUrl
+                  ? settings.baseUrl.replace(/^https?:\/\//, "")
+                  : "api-test.everestmaya.com"}
             </div>
           </div>
         </Link>

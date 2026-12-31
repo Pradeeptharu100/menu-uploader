@@ -24,6 +24,14 @@ export function normalizeBaseUrl(url: string): string {
   return trimmed || DEFAULT_BASE_URL;
 }
 
+export function normalizeJwtToken(raw: string): string {
+  return raw
+    .trim()
+    .replace(/^["'`]+|["'`]+$/g, "")
+    .replace(/^(Bearer|JWT|Token)\s+/i, "")
+    .replace(/\s+/g, "");
+}
+
 function maskToken(token: string): string {
   if (!token) return "";
   if (token.length <= 8) return "••••••••";
@@ -38,7 +46,10 @@ export async function readStoredSettings(): Promise<ApiSettingsStored | null> {
     return {
       baseUrl: normalizeBaseUrl(parsed.baseUrl || DEFAULT_BASE_URL),
       environment: (parsed.environment || DEFAULT_ENV).trim(),
-      jwtToken: typeof parsed.jwtToken === "string" ? parsed.jwtToken.trim() : "",
+      jwtToken:
+        typeof parsed.jwtToken === "string"
+          ? normalizeJwtToken(parsed.jwtToken)
+          : "",
       updatedAt: parsed.updatedAt || new Date().toISOString(),
     };
   } catch {
@@ -72,7 +83,7 @@ export async function getEffectiveSettings(): Promise<{
     return {
       baseUrl: normalizeBaseUrl(stored?.baseUrl || envBase || DEFAULT_BASE_URL),
       environment: stored?.environment || envName || DEFAULT_ENV,
-      jwtToken: envToken,
+      jwtToken: normalizeJwtToken(envToken),
       tokenSource: "env",
       updatedAt: stored?.updatedAt || null,
     };
@@ -87,14 +98,53 @@ export async function getEffectiveSettings(): Promise<{
   };
 }
 
+export function extractJwtExpiry(token: string): {
+  expiresAt: string | null;
+  daysRemaining: number | null;
+  isExpired: boolean;
+} {
+  if (!token) return { expiresAt: null, daysRemaining: null, isExpired: false };
+  const parts = token.split(".");
+  if (parts.length < 2) {
+    return { expiresAt: null, daysRemaining: null, isExpired: false };
+  }
+  try {
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const payload = JSON.parse(
+      Buffer.from(padded, "base64").toString("utf8")
+    ) as { exp?: unknown };
+    if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp)) {
+      return { expiresAt: null, daysRemaining: null, isExpired: false };
+    }
+    const expMs = payload.exp * 1000;
+    const diffMs = expMs - Date.now();
+    const isExpired = diffMs <= 0;
+    const daysRemaining = isExpired
+      ? 0
+      : Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+    return {
+      expiresAt: new Date(expMs).toISOString(),
+      daysRemaining,
+      isExpired,
+    };
+  } catch {
+    return { expiresAt: null, daysRemaining: null, isExpired: false };
+  }
+}
+
 export async function getPublicSettings(): Promise<ApiSettingsPublic> {
   const eff = await getEffectiveSettings();
+  const expiry = extractJwtExpiry(eff.jwtToken);
   return {
     baseUrl: eff.baseUrl,
     environment: eff.environment,
     hasToken: Boolean(eff.jwtToken),
     tokenPreview: eff.jwtToken ? maskToken(eff.jwtToken) : null,
     tokenSource: eff.tokenSource,
+    tokenExpiresAt: expiry.expiresAt,
+    tokenDaysRemaining: expiry.daysRemaining,
+    tokenIsExpired: expiry.isExpired,
     updatedAt: eff.updatedAt,
   };
 }
@@ -108,7 +158,7 @@ export async function saveSettings(input: {
   const existing = await readStoredSettings();
   const cleanedToken =
     typeof input.jwtToken === "string" && input.jwtToken.trim().length > 0
-      ? input.jwtToken.trim().replace(/^Bearer\s+/i, "")
+      ? normalizeJwtToken(input.jwtToken)
       : existing?.jwtToken || "";
 
   const next: ApiSettingsStored = {

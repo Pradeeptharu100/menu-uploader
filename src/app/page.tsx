@@ -34,7 +34,10 @@ export default function DashboardPage() {
   }, []);
 
   useEffect(() => {
-    loadDashboard();
+    const id = setTimeout(() => {
+      void loadDashboard();
+    }, 0);
+    return () => clearTimeout(id);
   }, [loadDashboard]);
 
   const statCards = [

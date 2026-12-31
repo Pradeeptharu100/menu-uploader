@@ -59,7 +59,7 @@ function redactSummary(input?: Record<string, unknown> | null) {
 }
 
 export async function callExternalApi<T = unknown>(options: {
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "PATCH" | "DELETE";
   endpoint: string; // e.g. "/menu/categories/?offset=0&limit=50"
   resource: ResourceKey | "settings" | "detail";
   recordTitle?: string;
@@ -101,7 +101,7 @@ export async function callExternalApi<T = unknown>(options: {
   };
 
   let body: BodyInit | undefined;
-  if (method === "POST") {
+  if (method === "POST" || method === "PATCH") {
     if (formData) {
       body = formData;
       // Do NOT set Content-Type manually for FormData so fetch adds the multipart boundary

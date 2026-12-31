@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { JsonViewer, StatusBadge } from "@/components/json-viewer";
 
@@ -219,11 +220,11 @@ export function ResponseDrawer({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
   const isObj = Boolean(data) && typeof data === "object" && !Array.isArray(data);
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex justify-end">
       <div
         className="fixed inset-0 bg-black/25 backdrop-blur-[1px]"
@@ -293,6 +294,7 @@ export function ResponseDrawer({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

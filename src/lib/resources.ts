@@ -55,8 +55,6 @@ export const RESOURCE_CONFIGS: Record<ResourceKey, ResourceConfig> = {
     supportsImage: true,
     description:
       "Create food items with optional image uploads. Each object is sent separately as multipart/form-data.",
-    schemaNote:
-      "Empty or omitted image values are skipped automatically so invalid image fields are never sent.",
     sampleJson: [
       {
         title: "Vegetable Samosas",
@@ -100,13 +98,11 @@ export const RESOURCE_CONFIGS: Record<ResourceKey, ResourceConfig> = {
     label: "Addon Options",
     singular: "addon option",
     postEndpoint: "/menu/addons/",
-    getEndpoint: null,
+    getEndpoint: "/menu/addon-categories/",
     contentType: "multipart/form-data",
     supportsImage: true,
     description:
-      "Create addon options inside existing addon categories using multipart/form-data.",
-    schemaNote:
-      "Exact POST field schema and a standalone GET /menu/addons/ endpoint were not provided in the API docs. Verify fields against your live API response. Existing options can be inspected from published item details.",
+      "Inspect, edit, delete, and bulk create addon options grouped inside addon categories.",
     sampleJson: [
       {
         title: "Extra Paneer",
@@ -138,8 +134,6 @@ export const RESOURCE_CONFIGS: Record<ResourceKey, ResourceConfig> = {
     supportsImage: false,
     description:
       "Publish food items to a restaurant location with price, description, availability, and addon categories.",
-    schemaNote:
-      "Choose how addon_categories_id is encoded in multipart/form-data (repeated keys, JSON string, or bracket keys) to match your API server.",
     sampleJson: [
       {
         price: 60,

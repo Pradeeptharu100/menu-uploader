@@ -44,10 +44,10 @@ body {
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: none;
   }
 }
 
 .animate-panel {
-  animation: panelFadeIn 220ms var(--ease-ui) both;
+  animation: panelFadeIn 220ms var(--ease-ui);
 }

@@ -158,13 +158,54 @@ export default function SettingsPage() {
               placeholder={
                 settings?.hasToken
                   ? "Leave blank to keep existing server token, or paste a new JWT to replace it"
-                  : "Paste your JWT token here (without or with Bearer prefix)"
+                  : "Paste your JWT token here (raw token, or with Bearer / JWT prefix)"
               }
               className="w-full rounded-lg border border-black/[0.12] bg-white p-3 font-mono text-[12px] text-[#171717] outline-none transition-colors focus:border-[#171717]"
             />
             <p className="mt-1.5 text-[12px] text-[#737373]">
               Saved only in server-side file storage (`.data/config.json` with mode 0600, gitignored). Never exposed to browser JavaScript or logged.
             </p>
+            {settings?.hasToken && (
+              <div
+                className={`mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[12px] ${
+                  settings.tokenIsExpired
+                    ? "border-[#dc2626]/20 bg-[#dc2626]/5 text-[#dc2626]"
+                    : settings.tokenDaysRemaining != null &&
+                        settings.tokenDaysRemaining <= 7
+                      ? "border-[#b45309]/20 bg-[#fef3c7]/50 text-[#92400e]"
+                      : "border-black/[0.08] bg-[#fafafa] text-[#525252]"
+                }`}
+              >
+                <span>
+                  {settings.tokenExpiresAt
+                    ? `Expires: ${new Date(settings.tokenExpiresAt).toLocaleString("en-US", {
+                        year: "numeric",
+                        month: "short",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}`
+                    : "Expiry date: No exp claim found in token"}
+                </span>
+                {settings.tokenDaysRemaining != null && (
+                  <span
+                    className={`rounded px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums ${
+                      settings.tokenIsExpired
+                        ? "bg-[#dc2626]/10 text-[#dc2626]"
+                        : settings.tokenDaysRemaining <= 7
+                          ? "bg-[#b45309]/15 text-[#92400e]"
+                          : "bg-[#16a34a]/10 text-[#15803d]"
+                    }`}
+                  >
+                    {settings.tokenIsExpired
+                      ? "Expired"
+                      : settings.tokenDaysRemaining === 1
+                        ? "1 day remaining"
+                        : `${settings.tokenDaysRemaining} days remaining`}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {notice && (

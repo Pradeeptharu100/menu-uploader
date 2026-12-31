@@ -13,6 +13,9 @@ export interface ApiSettingsPublic {
   hasToken: boolean;
   tokenPreview: string | null;
   tokenSource: "file" | "env" | "none";
+  tokenExpiresAt: string | null;
+  tokenDaysRemaining: number | null;
+  tokenIsExpired: boolean;
   updatedAt: string | null;
 }
 
@@ -25,7 +28,7 @@ export interface ApiSettingsStored {
 
 export interface HistoryEntry {
   id: string;
-  operation: "GET" | "POST";
+  operation: "GET" | "POST" | "PATCH" | "DELETE";
   resource: ResourceKey | "settings" | "detail";
   endpoint: string;
   recordTitle: string;
@@ -45,7 +48,7 @@ export interface ProxyApiResponse<T = unknown> {
   httpStatus: number | null;
   durationMs: number;
   endpoint: string;
-  method: "GET" | "POST";
+  method: "GET" | "POST" | "PATCH" | "DELETE";
   message: string;
   error: string | null;
   returnedId: string | number | null;

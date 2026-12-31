@@ -34,7 +34,10 @@ export default function HistoryPage() {
   }, [resourceFilter, statusFilter]);
 
   useEffect(() => {
-    loadHistory();
+    const id = setTimeout(() => {
+      void loadHistory();
+    }, 0);
+    return () => clearTimeout(id);
   }, [loadHistory]);
 
   const handleClear = async () => {
